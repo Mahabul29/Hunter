@@ -2,6 +2,12 @@
 
 Simple Android browser built with a `WebView`. Search and browsing run on Google.
 
+## Download
+
+**[Download Hunter.apk](https://github.com/Mahabul29/Hunter/releases/download/latest/Hunter.apk)**
+
+All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/latest)
+
 ## Features
 
 - Address bar: type a URL or a search term (non-URL text searches on Google)
