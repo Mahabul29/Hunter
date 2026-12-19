@@ -10,7 +10,7 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 
 ## Features
 
-- Built-in ad and tracker blocker (`AdBlocker.kt`, add domains to its list)
+- Built-in ad blocker (`AdBlocker.kt`): blocks ad/tracker requests, hides ad boxes on pages, and strips and skips YouTube ads. YouTube changes its ads often, so this part may need updates from time to time
 - Address bar: type a URL or a search term (non-URL text searches on Google)
 - Tabs: tab button (bottom bar, shows the tab count) opens the tab switcher; long-press it for a new tab. Links that open in a new window become tabs, unwanted pop-ups are blocked
 - Back, forward, home buttons, reload/stop next to the address bar, Settings button (bottom right)

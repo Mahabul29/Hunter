@@ -54,6 +54,9 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -120,6 +123,7 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     private var mobileUserAgent = ""
     private var desktopMode = false
+    private val adScriptHandlers = mutableMapOf<WebView, ScriptHandler>()
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -166,10 +170,12 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             applyDesktopViewport(view)
+            injectAdScript(view)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             applyDesktopViewport(view)
+            injectAdScript(view)
             if (view !== current?.webView) return
             setLoading(false)
             swipe.isRefreshing = false
@@ -416,7 +422,36 @@ class MainActivity : AppCompatActivity() {
         wv.webViewClient = tabClient
         wv.webChromeClient = tabChromeClient
         wv.setDownloadListener(downloadListener)
+        if (AdBlocker.enabled) installAdScript(wv)
         return wv
+    }
+
+    // ------------------------------------------------------------- Ad blocker
+
+    /** Runs the ad script before the page's own scripts (needs a recent WebView). */
+    private fun installAdScript(wv: WebView) {
+        if (adScriptHandlers.containsKey(wv)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        try {
+            adScriptHandlers[wv] =
+                WebViewCompat.addDocumentStartJavaScript(wv, AdBlocker.SCRIPT, setOf("*"))
+        } catch (e: Exception) {
+            // Falls back to injectAdScript() after the page has loaded.
+        }
+    }
+
+    /** Fallback for old WebViews: inject after load (the script ignores a second run). */
+    private fun injectAdScript(view: WebView) {
+        if (AdBlocker.enabled) view.evaluateJavascript(AdBlocker.SCRIPT, null)
+    }
+
+    private fun setAdBlock(on: Boolean) {
+        AdBlocker.enabled = on
+        prefs.edit().putBoolean(KEY_ADBLOCK, on).apply()
+        tabs.forEach { tab ->
+            if (on) installAdScript(tab.webView) else adScriptHandlers.remove(tab.webView)?.remove()
+        }
+        current?.webView?.reload()
     }
 
     private fun createTab(url: String?, select: Boolean = true, parent: Tab? = null): Tab {
@@ -463,6 +498,7 @@ class MainActivity : AppCompatActivity() {
         val wasCurrent = current === tab
         tabs.removeAt(index)
         webContainer.removeView(tab.webView)
+        adScriptHandlers.remove(tab.webView)
         tab.webView.stopLoading()
         tab.webView.destroy()
 
@@ -761,10 +797,7 @@ class MainActivity : AppCompatActivity() {
 
         sheet.findViewById<MaterialSwitch>(R.id.swAdblock).apply {
             isChecked = AdBlocker.enabled
-            setOnCheckedChangeListener { _, on ->
-                AdBlocker.enabled = on
-                prefs.edit().putBoolean(KEY_ADBLOCK, on).apply()
-            }
+            setOnCheckedChangeListener { _, on -> setAdBlock(on) }
         }
         sheet.findViewById<MaterialSwitch>(R.id.swDesktop).apply {
             isChecked = desktopMode
