@@ -12,6 +12,7 @@
 
         <!-- Top bar: address / search field -->
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/bar"
@@ -62,6 +63,7 @@
 
         <!-- Bottom bar: navigation buttons -->
         <LinearLayout
+            android:id="@+id/bottomBar"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:background="@color/bar"
@@ -108,13 +110,13 @@
                 app:tint="@color/icon" />
 
             <ImageButton
-                android:id="@+id/btnShare"
+                android:id="@+id/btnSettings"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/share"
-                android:src="@drawable/ic_share"
+                android:contentDescription="@string/settings"
+                android:src="@drawable/ic_settings"
                 app:tint="@color/icon" />
         </LinearLayout>
     </LinearLayout>

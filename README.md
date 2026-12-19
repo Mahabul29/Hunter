@@ -12,7 +12,9 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 
 - Built-in ad and tracker blocker (`AdBlocker.kt`, add domains to its list)
 - Address bar: type a URL or a search term (non-URL text searches on Google)
-- Back, forward, home, reload/stop and share buttons
+- Back, forward, home, reload/stop buttons and a Settings button (bottom right)
+- Settings sheet: ad blocker on/off, desktop site, Picture-in-Picture, share page, clear cookies and cache
+- Picture-in-Picture: play a video fullscreen and press Home, it shrinks into a floating window
 - Loading progress bar and pull-to-refresh
 - Downloads (Android DownloadManager), file upload, fullscreen video
 - Opens `tel:`, `mailto:` and app links in other apps

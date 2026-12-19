@@ -40,6 +40,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.util.Rational
+import android.webkit.WebStorage
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.net.URLEncoder
 
 /**
@@ -52,6 +59,15 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val HOME_URL = "https://www.google.com"
         private const val SEARCH_URL = "https://www.google.com/search?q="
+
+        private const val PREFS = "hunter_prefs"
+        private const val KEY_ADBLOCK = "adblock"
+        private const val KEY_DESKTOP = "desktop_site"
+        private const val KEY_AUTO_PIP = "auto_pip"
+
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/124.0.0.0 Safari/537.36"
     }
 
     private data class PendingDownload(
@@ -69,6 +85,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnForward: ImageButton
     private lateinit var btnReload: ImageButton
     private lateinit var fullscreenContainer: FrameLayout
+    private lateinit var topBar: View
+    private lateinit var bottomBar: View
+
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private var mobileUserAgent = ""
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -104,6 +125,9 @@ class MainActivity : AppCompatActivity() {
         btnForward = findViewById(R.id.btnForward)
         btnReload = findViewById(R.id.btnReload)
         fullscreenContainer = findViewById(R.id.fullscreenContainer)
+        topBar = findViewById(R.id.topBar)
+        bottomBar = findViewById(R.id.bottomBar)
+        AdBlocker.enabled = prefs.getBoolean(KEY_ADBLOCK, true)
 
         setupWebView()
         setupControls()
@@ -150,6 +174,9 @@ class MainActivity : AppCompatActivity() {
             // Look like a normal mobile browser instead of an embedded WebView.
             userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
         }
+
+        mobileUserAgent = webView.settings.userAgentString
+        applyDesktopMode(prefs.getBoolean(KEY_DESKTOP, false), reload = false)
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -334,7 +361,7 @@ class MainActivity : AppCompatActivity() {
         btnReload.setOnClickListener {
             if (isLoading) webView.stopLoading() else webView.reload()
         }
-        findViewById<ImageButton>(R.id.btnShare).setOnClickListener { shareCurrentPage() }
+        findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { showSettings() }
 
         swipe.setColorSchemeResources(R.color.accent)
         swipe.setProgressBackgroundColorSchemeResource(R.color.field)
@@ -452,7 +479,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        webView.onPause()
+        // Keep the page (and its video) running while in Picture-in-Picture.
+        if (!isInPictureInPictureMode) webView.onPause()
         CookieManager.getInstance().flush()
         super.onPause()
     }
@@ -469,6 +497,93 @@ class MainActivity : AppCompatActivity() {
         webView.stopLoading()
         webView.destroy()
         super.onDestroy()
+    }
+
+    // --------------------------------------------------------------- Settings
+
+    private fun showSettings() {
+        val dialog = BottomSheetDialog(this)
+        val sheet = layoutInflater.inflate(R.layout.sheet_settings, null)
+
+        sheet.findViewById<MaterialSwitch>(R.id.swAdblock).apply {
+            isChecked = AdBlocker.enabled
+            setOnCheckedChangeListener { _, on ->
+                AdBlocker.enabled = on
+                prefs.edit().putBoolean(KEY_ADBLOCK, on).apply()
+            }
+        }
+        sheet.findViewById<MaterialSwitch>(R.id.swDesktop).apply {
+            isChecked = prefs.getBoolean(KEY_DESKTOP, false)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(KEY_DESKTOP, on).apply()
+                applyDesktopMode(on, reload = true)
+            }
+        }
+        sheet.findViewById<MaterialSwitch>(R.id.swAutoPip).apply {
+            isChecked = prefs.getBoolean(KEY_AUTO_PIP, true)
+            setOnCheckedChangeListener { _, on ->
+                prefs.edit().putBoolean(KEY_AUTO_PIP, on).apply()
+            }
+        }
+        sheet.findViewById<View>(R.id.rowPip).setOnClickListener {
+            dialog.dismiss()
+            enterPip()
+        }
+        sheet.findViewById<View>(R.id.rowShare).setOnClickListener {
+            dialog.dismiss()
+            shareCurrentPage()
+        }
+        sheet.findViewById<View>(R.id.rowClear).setOnClickListener {
+            dialog.dismiss()
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+            webView.clearCache(true)
+            toast(R.string.data_cleared)
+        }
+
+        dialog.setContentView(sheet)
+        dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    private fun applyDesktopMode(enabled: Boolean, reload: Boolean) {
+        webView.settings.userAgentString = if (enabled) DESKTOP_UA else mobileUserAgent
+        if (reload) webView.reload()
+    }
+
+    // ------------------------------------------------------ Picture-in-Picture
+
+    private fun enterPip() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            toast(R.string.pip_unsupported)
+            return
+        }
+        try {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (e: Exception) {
+            toast(R.string.pip_unsupported)
+        }
+    }
+
+    /** Pressing Home while a video is fullscreen shrinks it into a floating window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (customView != null && prefs.getBoolean(KEY_AUTO_PIP, true)) enterPip()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        topBar.visibility = visibility
+        bottomBar.visibility = visibility
     }
 
     private fun toast(resId: Int) {

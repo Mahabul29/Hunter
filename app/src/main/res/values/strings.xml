@@ -7,6 +7,15 @@
     <string name="home">Home</string>
     <string name="reload">Reload</string>
     <string name="share">Share</string>
+    <string name="settings">Settings</string>
+    <string name="adblock">Ad blocker</string>
+    <string name="desktop_site">Desktop site</string>
+    <string name="auto_pip">Auto Picture-in-Picture (fullscreen video)</string>
+    <string name="pip_now">Picture-in-Picture now</string>
+    <string name="share_page">Share this page</string>
+    <string name="clear_data">Clear cookies and cache</string>
+    <string name="data_cleared">Cookies and cache cleared</string>
+    <string name="pip_unsupported">Picture-in-Picture is not supported on this device</string>
     <string name="share_via">Share link via</string>
     <string name="download_started">Download started</string>
     <string name="download_failed">Download failed</string>
