@@ -140,8 +140,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var webContainer: FrameLayout
-    private lateinit var btnBack: ImageButton
-    private lateinit var btnForward: ImageButton
     private lateinit var btnReload: ImageButton
     private lateinit var tabCount: TextView
     private lateinit var fullscreenContainer: FrameLayout
@@ -219,13 +217,11 @@ class MainActivity : AppCompatActivity() {
             setLoading(false)
             swipe.isRefreshing = false
             showUrl(url)
-            updateNav()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
             if (view !== current?.webView) return
             showUrl(url)
-            updateNav()
         }
 
         override fun onReceivedError(
@@ -356,8 +352,6 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         swipe = findViewById(R.id.swipe)
         webContainer = findViewById(R.id.webContainer)
-        btnBack = findViewById(R.id.btnBack)
-        btnForward = findViewById(R.id.btnForward)
         btnReload = findViewById(R.id.btnReload)
         tabCount = findViewById(R.id.tabCount)
         fullscreenContainer = findViewById(R.id.fullscreenContainer)
@@ -619,7 +613,6 @@ class MainActivity : AppCompatActivity() {
         progress.progress = wv.progress
         progress.visibility = if (loading) View.VISIBLE else View.GONE
         swipe.isRefreshing = false
-        updateNav()
         updateTabCount()
     }
 
@@ -699,8 +692,7 @@ class MainActivity : AppCompatActivity() {
             if (!hasFocus) hideKeyboard()
         }
 
-        btnBack.setOnClickListener { if (webView.canGoBack()) webView.goBack() }
-        btnForward.setOnClickListener { if (webView.canGoForward()) webView.goForward() }
+        findViewById<ImageButton>(R.id.btnSearch).setOnClickListener { focusSearch() }
         findViewById<ImageButton>(R.id.btnHome).setOnClickListener { webView.loadUrl(HOME_URL) }
         btnReload.setOnClickListener {
             if (isLoading) webView.stopLoading() else webView.reload()
@@ -772,14 +764,12 @@ class MainActivity : AppCompatActivity() {
         btnReload.setImageResource(if (loading) R.drawable.ic_close else R.drawable.ic_refresh)
     }
 
-    private fun updateNav() {
-        val wv = current?.webView
-        val canBack = wv?.canGoBack() == true
-        val canForward = wv?.canGoForward() == true
-        btnBack.isEnabled = canBack
-        btnBack.alpha = if (canBack) 1f else 0.35f
-        btnForward.isEnabled = canForward
-        btnForward.alpha = if (canForward) 1f else 0.35f
+    /** Search button: jumps to the address bar with everything selected and opens the keyboard. */
+    private fun focusSearch() {
+        urlBar.requestFocus()
+        urlBar.selectAll()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(urlBar, InputMethodManager.SHOW_IMPLICIT)
     }
 
     private fun shareCurrentPage() {
@@ -852,6 +842,10 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on ->
                 prefs.edit().putBoolean(KEY_AUTO_PIP, on).apply()
             }
+        }
+        sheet.findViewById<View>(R.id.rowForward).setOnClickListener {
+            dialog.dismiss()
+            if (webView.canGoForward()) webView.goForward()
         }
         sheet.findViewById<View>(R.id.rowPip).setOnClickListener {
             dialog.dismiss()
