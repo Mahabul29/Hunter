@@ -39,5 +39,13 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <!-- Sites added to the Home screen open here, like a standalone app -->
+        <activity
+            android:name=".WebAppActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

@@ -73,9 +73,9 @@ class MainActivity : AppCompatActivity() {
         private const val HOME_URL = "https://www.google.com"
         private const val SEARCH_URL = "https://www.google.com/search?q="
 
-        private const val PREFS = "hunter_prefs"
-        private const val KEY_ADBLOCK = "adblock"
-        private const val KEY_DESKTOP = "desktop_site"
+        private const val PREFS = Prefs.NAME
+        private const val KEY_ADBLOCK = Prefs.ADBLOCK
+        private const val KEY_DESKTOP = Prefs.DESKTOP
         private const val KEY_AUTO_PIP = "auto_pip"
 
         private const val STATE_URLS = "tab_urls"
@@ -854,9 +854,11 @@ class MainActivity : AppCompatActivity() {
         val host = Uri.parse(url).host?.removePrefix("www.") ?: "Hunter"
         val label = (current?.title?.takeIf { it.isNotBlank() } ?: host).take(24)
 
-        val launch = Intent(this, MainActivity::class.java).apply {
+        // Opens as a standalone app window: no address bar, no URL shown.
+        val launch = Intent(this, WebAppActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(url)
+            putExtra(WebAppActivity.EXTRA_TITLE, label)
         }
         val shortcut = ShortcutInfoCompat.Builder(this, "site_" + url.hashCode())
             .setShortLabel(label)

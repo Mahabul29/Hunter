@@ -14,7 +14,7 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 - Address bar: type a URL or a search term (non-URL text searches on Google)
 - Tabs: tab button (bottom bar, shows the tab count) opens the tab switcher; long-press it for a new tab. Links that open in a new window become tabs, unwanted pop-ups are blocked
 - Back, forward, home buttons, reload/stop next to the address bar, Settings button (bottom right)
-- Settings sheet: ad blocker on/off, desktop site, Picture-in-Picture, Add to Home screen, share page, clear cookies and cache
+- Settings sheet: ad blocker on/off, desktop site, Picture-in-Picture, Add to Home screen (opens like a standalone app, no address bar or URL), share page, clear cookies and cache
 - Desktop site mode: desktop user agent plus a desktop-width layout
 - Picture-in-Picture: play a video fullscreen and press Home, it shrinks into a floating window
 - Loading progress bar and pull-to-refresh
