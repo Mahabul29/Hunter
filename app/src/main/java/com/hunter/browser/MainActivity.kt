@@ -60,7 +60,11 @@ import androidx.webkit.WebViewFeature
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
+import android.graphics.BitmapFactory
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
+import org.json.JSONTokener
 
 /**
  * Hunter: a small WebView based browser with tabs.
@@ -90,6 +94,27 @@ class MainActivity : AppCompatActivity() {
 
         // Layout width (in CSS px) that pages get in desktop mode.
         private const val DESKTOP_VIEWPORT_WIDTH = 1024
+
+        // Returns the address of the page's largest logo (apple-touch-icon, else icon link).
+        private const val ICON_LINK_SCRIPT = """
+            (function () {
+              function size(l) {
+                var n = parseInt((l.getAttribute('sizes') || '').split('x')[0], 10);
+                return isNaN(n) ? 0 : n;
+              }
+              function best(sel) {
+                var list = document.querySelectorAll(sel), b = null;
+                for (var i = 0; i < list.length; i++) {
+                  var l = list[i];
+                  if (!l.href) continue;
+                  if (!b || size(l) > size(b)) b = l;
+                }
+                return b ? b.href : '';
+              }
+              return best('link[rel~="apple-touch-icon"],link[rel~="apple-touch-icon-precomposed"]')
+                  || best('link[rel~="icon"]');
+            })()
+        """
     }
 
     private data class PendingDownload(
@@ -871,6 +896,29 @@ class MainActivity : AppCompatActivity() {
         val host = Uri.parse(url).host?.removePrefix("www.") ?: "Hunter"
         val label = (current?.title?.takeIf { it.isNotBlank() } ?: host).take(24)
 
+        val pageFavicon = webView.favicon
+        toast(R.string.preparing_shortcut)
+
+        // Ask the page for its best logo (apple-touch-icon / icon link) and download it in
+        // the background. Fallbacks: Google's favicon service, the page favicon, a letter icon.
+        webView.evaluateJavascript(ICON_LINK_SCRIPT) { raw ->
+            val pageIconUrl = parseJsString(raw)
+            Thread {
+                val logo = downloadSiteIcon(pageIconUrl, url) ?: pageFavicon
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val icon = if (logo != null) {
+                        makeSiteIcon(logo)
+                    } else {
+                        makeLetterIcon(host.firstOrNull()?.uppercaseChar()?.toString() ?: "H")
+                    }
+                    pinShortcut(url, label, icon)
+                }
+            }.start()
+        }
+    }
+
+    private fun pinShortcut(url: String, label: String, icon: IconCompat) {
         // Opens as a standalone app window: no address bar, no URL shown.
         val launch = Intent(this, WebAppActivity::class.java).apply {
             action = Intent.ACTION_VIEW
@@ -880,10 +928,89 @@ class MainActivity : AppCompatActivity() {
         val shortcut = ShortcutInfoCompat.Builder(this, "site_" + url.hashCode())
             .setShortLabel(label)
             .setLongLabel(label)
-            .setIcon(makeLetterIcon(host.firstOrNull()?.uppercaseChar()?.toString() ?: "H"))
+            .setIcon(icon)
             .setIntent(launch)
             .build()
         ShortcutManagerCompat.requestPinShortcut(this, shortcut, null)
+    }
+
+    /** evaluateJavascript returns a JSON value, e.g. "\"https://x.com/icon.png\"" or "null". */
+    private fun parseJsString(raw: String?): String? {
+        if (raw == null || raw == "null") return null
+        return try {
+            (JSONTokener(raw).nextValue() as? String)?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Runs on a background thread. Returns the best logo found, or null. */
+    private fun downloadSiteIcon(pageIconUrl: String?, pageUrl: String): Bitmap? {
+        val candidates = listOfNotNull(
+            pageIconUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+            "https://www.google.com/s2/favicons?sz=256&domain_url=" +
+                URLEncoder.encode(pageUrl, "UTF-8")
+        )
+        var best: Bitmap? = null
+        for (candidate in candidates) {
+            val bitmap = downloadBitmap(candidate) ?: continue
+            if (maxOf(bitmap.width, bitmap.height) >= 96) return bitmap
+            if (best == null || bitmap.width > best.width) best = bitmap
+        }
+        return best
+    }
+
+    private fun downloadBitmap(address: String): Bitmap? = try {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 6000
+        connection.readTimeout = 6000
+        connection.setRequestProperty("User-Agent", mobileUserAgent.ifEmpty { "Mozilla/5.0" })
+        connection.inputStream.use { input -> BitmapFactory.decodeStream(input) }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * Puts the site's logo in the middle of an adaptive icon. Logos with a solid background
+     * keep that colour around them, transparent logos get a light or dark background so they
+     * stay visible.
+     */
+    private fun makeSiteIcon(src: Bitmap): IconCompat {
+        val size = 432 // 108dp at 4x, the adaptive icon canvas
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val corner = src.getPixel(0, 0)
+        val opaque = Color.alpha(corner) == 255
+        canvas.drawColor(
+            when {
+                opaque -> corner
+                isMostlyLight(src) -> Color.parseColor("#202020")
+                else -> Color.WHITE
+            }
+        )
+        val target = size * (if (opaque) 0.64f else 0.56f)
+        val scale = target / maxOf(src.width, src.height)
+        val w = maxOf(1, (src.width * scale).toInt())
+        val h = maxOf(1, (src.height * scale).toInt())
+        val scaled = Bitmap.createScaledBitmap(src, w, h, true)
+        canvas.drawBitmap(scaled, (size - w) / 2f, (size - h) / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return IconCompat.createWithAdaptiveBitmap(out)
+    }
+
+    private fun isMostlyLight(src: Bitmap): Boolean {
+        val small = Bitmap.createScaledBitmap(src, 16, 16, true)
+        var sum = 0.0
+        var count = 0
+        for (x in 0 until 16) {
+            for (y in 0 until 16) {
+                val p = small.getPixel(x, y)
+                if (Color.alpha(p) > 128) {
+                    sum += 0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)
+                    count++
+                }
+            }
+        }
+        return count > 0 && sum / count > 190
     }
 
     /** Simple icon: the site's first letter on an orange background. */
