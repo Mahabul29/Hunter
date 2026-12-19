@@ -24,6 +24,7 @@ import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -160,6 +161,13 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest
             ): Boolean = handleExternalScheme(request.url)
+
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? =
+                if (AdBlocker.shouldBlock(request)) AdBlocker.emptyResponse()
+                else super.shouldInterceptRequest(view, request)
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 setLoading(true)

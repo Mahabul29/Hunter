@@ -10,6 +10,7 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 
 ## Features
 
+- Built-in ad and tracker blocker (`AdBlocker.kt`, add domains to its list)
 - Address bar: type a URL or a search term (non-URL text searches on Google)
 - Back, forward, home, reload/stop and share buttons
 - Loading progress bar and pull-to-refresh
