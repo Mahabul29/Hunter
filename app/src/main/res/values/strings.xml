@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hunter</string>
+    <string name="url_hint">Search Google or type URL</string>
+    <string name="back">Back</string>
+    <string name="forward">Forward</string>
+    <string name="home">Home</string>
+    <string name="reload">Reload</string>
+    <string name="share">Share</string>
+    <string name="share_via">Share link via</string>
+    <string name="download_started">Download started</string>
+    <string name="download_failed">Download failed</string>
+    <string name="download_denied">Storage permission denied</string>
+    <string name="download_blob">This download type is not supported</string>
+    <string name="no_app">No app found to open this link</string>
+</resources>

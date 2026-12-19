@@ -1,1 +1,35 @@
 # Hunter
+
+Simple Android browser built with a `WebView`. Search and browsing run on Google.
+
+## Features
+
+- Address bar: type a URL or a search term (non-URL text searches on Google)
+- Back, forward, home, reload/stop and share buttons
+- Loading progress bar and pull-to-refresh
+- Downloads (Android DownloadManager), file upload, fullscreen video
+- Opens `tel:`, `mailto:` and app links in other apps
+- Can be set as the default browser (handles http/https links)
+
+## Get the APK (no computer needed)
+
+1. Push to `main`. GitHub Actions builds the app automatically (Actions tab -> "Build APK").
+2. When the run is green, open the **Releases** tab -> **Hunter (latest build)** -> download `Hunter.apk`.
+3. Install it on your phone (allow "install unknown apps" for your browser/file manager).
+
+Every build is signed with the same key, so a new APK installs over the old one.
+
+## Customize
+
+| What | Where |
+| --- | --- |
+| Home page, search engine | `HOME_URL`, `SEARCH_URL` in `app/src/main/java/com/hunter/browser/MainActivity.kt` |
+| App name | `app/src/main/res/values/strings.xml` |
+| Colors | `app/src/main/res/values/colors.xml` |
+| Icon | `app/src/main/res/drawable/ic_launcher_foreground.xml` |
+| Package id | `applicationId` in `app/build.gradle.kts` |
+
+## Notes
+
+- Google sign-in may be blocked inside any WebView-based browser. Normal Google search works fine.
+- The signing key in `app/hunter-debug.keystore` is for personal use. For a Play Store release, create your own private keystore.
