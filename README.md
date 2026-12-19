@@ -11,6 +11,7 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 ## Features
 
 - Built-in ad blocker (`AdBlocker.kt`): blocks ad/tracker requests, hides ad boxes on pages, and strips and skips YouTube ads. YouTube changes its ads often, so this part may need updates from time to time
+- Own start page with a Speed Dial (`app/src/main/assets/home.html`): long-press a tile to edit or delete it, "Add" tile or the menu button to add sites, 5 colour themes. Change the starting tiles in `DEFAULTS` inside that file
 - Address bar: type a URL or a search term (non-URL text searches on Google)
 - Tabs: tab button (bottom bar, shows the tab count) opens the tab switcher; long-press it for a new tab. Links that open in a new window become tabs, unwanted pop-ups are blocked
 - Back, forward, home buttons, reload/stop next to the address bar, Settings button (bottom right)

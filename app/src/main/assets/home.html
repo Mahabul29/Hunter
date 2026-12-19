@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Home</title>
+<style>
+  :root { --bg:#202020; --card:#2d2d2d; --text:#f2f2f2; --muted:#9a9a9a; --accent:#FF5A36; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none;
+      -webkit-user-select:none; user-select:none; }
+  html, body { margin:0; background:var(--bg); color:var(--text);
+               font-family:system-ui, -apple-system, Roboto, sans-serif; }
+  body { min-height:100vh; padding:16px 16px 48px; }
+
+  /* Search bar */
+  .search { display:flex; align-items:center; gap:12px; height:52px; border-radius:26px;
+            background:var(--card); padding:0 8px 0 16px; }
+  .search input { flex:1; min-width:0; border:0; outline:0; background:transparent;
+                  color:var(--text); font-size:16px; -webkit-user-select:text; user-select:text; }
+  .search input::placeholder { color:var(--muted); }
+  .icon-btn { width:40px; height:40px; border-radius:50%; border:0; background:transparent;
+              color:var(--muted); display:flex; align-items:center; justify-content:center; }
+  .icon-btn:active { background:rgba(255,255,255,.1); }
+
+  /* Speed dial */
+  .head { display:flex; align-items:center; justify-content:space-between; margin:28px 0 14px; }
+  .head h2 { margin:0; font-size:22px; font-weight:500; }
+  .head .icon-btn { color:var(--text); }
+  .grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:18px 8px; }
+  .tile { display:flex; flex-direction:column; align-items:center; min-width:0; }
+  .tile:active .icon { opacity:.7; }
+  .icon { width:100%; max-width:64px; aspect-ratio:1; border-radius:20px; background:var(--card);
+          display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .icon img { width:56%; height:56%; object-fit:contain; }
+  .icon .letter { font-size:24px; font-weight:600; color:var(--accent); }
+  .add .icon { font-size:30px; color:var(--muted); }
+  .label { margin-top:8px; font-size:13px; max-width:100%; overflow:hidden;
+           text-overflow:ellipsis; white-space:nowrap; text-align:center; }
+
+  /* Bottom sheet (menu, add / edit) */
+  #overlay { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,.55);
+             display:none; align-items:flex-end; z-index:10; }
+  #overlay.show { display:flex; }
+  #panel { width:100%; background:var(--card); border-radius:20px 20px 0 0; padding:8px 0 24px; }
+  .sheet-title { padding:14px 24px 8px; font-size:18px; font-weight:600; }
+  .row { padding:16px 24px; font-size:16px; }
+  .row:active { background:rgba(255,255,255,.08); }
+  .row.danger { color:#ff6b6b; }
+  .row.primary { color:var(--accent); font-weight:600; }
+  .field { display:block; width:calc(100% - 48px); margin:8px 24px; height:48px; border-radius:12px;
+           border:1px solid #4a4a4a; background:var(--bg); color:var(--text); padding:0 14px;
+           font-size:16px; -webkit-user-select:text; user-select:text; outline:0; }
+  .field:focus { border-color:var(--accent); }
+  .swatches { display:flex; gap:14px; padding:6px 24px 12px; }
+  .sw { width:36px; height:36px; border-radius:50%; border:3px solid transparent; }
+  .sw.on { border-color:var(--accent); }
+  .hint { padding:0 24px 8px; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+
+<form class="search" id="searchForm" action="#">
+  <svg width="28" height="28" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.7-.4-3.9z"/>
+    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+    <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z"/>
+  </svg>
+  <input id="q" type="search" placeholder="Search or type URL" enterkeyhint="go"
+         autocomplete="off" autocapitalize="none" spellcheck="false">
+  <button class="icon-btn" type="submit" aria-label="Search">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+  </button>
+</form>
+
+<div class="head">
+  <h2>Speed Dial</h2>
+  <button class="icon-btn" id="menuBtn" aria-label="Menu">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+  </button>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<div id="overlay"><div id="panel"></div></div>
+
+<script>
+(function () {
+  // ------------------------------------------------------------------
+  // Edit DEFAULTS to change the tiles a fresh install starts with.
+  // After that, tiles are changed on the page itself (long-press a tile,
+  // or use the menu button next to "Speed Dial").
+  // ------------------------------------------------------------------
+  var DEFAULTS = [
+    { name: 'Games',   url: 'https://www.crazygames.com' },
+    { name: 'YouTube', url: 'https://m.youtube.com' },
+    { name: 'ChatGPT', url: 'https://chatgpt.com' },
+    { name: 'News',    url: 'https://news.google.com' },
+    { name: 'Anime',   url: 'https://www.crunchyroll.com' }
+  ];
+  var THEMES = {
+    dark:   ['#202020', '#2d2d2d'],
+    black:  ['#000000', '#1a1a1a'],
+    navy:   ['#0e1624', '#1b2740'],
+    purple: ['#171021', '#2a1f3d'],
+    green:  ['#0e1a14', '#1d3328']
+  };
+  var SEARCH = 'https://www.google.com/search?q=';
+
+  var root = document.documentElement;
+  var grid = document.getElementById('grid');
+  var overlay = document.getElementById('overlay');
+  var panel = document.getElementById('panel');
+
+  // ---- storage -------------------------------------------------------
+  function loadList() {
+    try {
+      var s = JSON.parse(localStorage.getItem('hunter_dial'));
+      if (Array.isArray(s)) return s;
+    } catch (e) {}
+    return DEFAULTS.slice();
+  }
+  function saveList(list) {
+    try { localStorage.setItem('hunter_dial', JSON.stringify(list)); } catch (e) {}
+  }
+  function loadTheme() {
+    try { return localStorage.getItem('hunter_theme') || 'dark'; } catch (e) { return 'dark'; }
+  }
+  function applyTheme(name) {
+    var t = THEMES[name] || THEMES.dark;
+    root.style.setProperty('--bg', t[0]);
+    root.style.setProperty('--card', t[1]);
+    try { localStorage.setItem('hunter_theme', name); } catch (e) {}
+  }
+
+  // ---- helpers -------------------------------------------------------
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function normalize(s) {
+    s = (s || '').trim();
+    if (!s) return '';
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) s = 'https://' + s;
+    try { return new URL(s).href; } catch (e) { return ''; }
+  }
+  function hostOf(u) {
+    try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; }
+  }
+  function go(q) {
+    q = q.trim();
+    if (!q) return;
+    var hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(q);
+    var looksHost = q.indexOf(' ') < 0 && (q.indexOf('.') > 0 || q.indexOf('localhost') === 0);
+    location.href = hasScheme ? q : (looksHost ? 'https://' + q : SEARCH + encodeURIComponent(q));
+  }
+
+  // ---- bottom sheet --------------------------------------------------
+  function closeSheet() { overlay.classList.remove('show'); }
+  function openSheet(title, nodes) {
+    panel.innerHTML = '';
+    panel.appendChild(el('div', 'sheet-title', title));
+    nodes.forEach(function (n) { panel.appendChild(n); });
+    overlay.classList.add('show');
+  }
+  function row(text, fn, cls) {
+    var r = el('div', 'row' + (cls ? ' ' + cls : ''), text);
+    r.addEventListener('click', fn);
+    return r;
+  }
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) closeSheet(); });
+
+  function showForm(index) {
+    var list = loadList();
+    var item = index >= 0 ? list[index] : { name: '', url: '' };
+    var name = el('input', 'field');
+    name.placeholder = 'Name';
+    name.value = item.name;
+    var url = el('input', 'field');
+    url.placeholder = 'Website, e.g. youtube.com';
+    url.value = item.url;
+    url.setAttribute('inputmode', 'url');
+    url.setAttribute('autocapitalize', 'none');
+    var save = row('Save', function () {
+      var u = normalize(url.value);
+      if (!u) { url.style.borderColor = '#ff6b6b'; return; }
+      var n = name.value.trim() || hostOf(u);
+      if (index >= 0) list[index] = { name: n, url: u }; else list.push({ name: n, url: u });
+      saveList(list);
+      closeSheet();
+      render();
+    }, 'primary');
+    openSheet(index >= 0 ? 'Edit site' : 'Add site',
+              [name, url, save, row('Cancel', closeSheet)]);
+  }
+
+  function showTileActions(index) {
+    var list = loadList();
+    openSheet(list[index].name, [
+      row('Edit', function () { showForm(index); }),
+      row('Delete', function () {
+        list.splice(index, 1);
+        saveList(list);
+        closeSheet();
+        render();
+      }, 'danger'),
+      row('Cancel', closeSheet)
+    ]);
+  }
+
+  function showMenu() {
+    var sw = el('div', 'swatches');
+    var current = loadTheme();
+    Object.keys(THEMES).forEach(function (name) {
+      var s = el('div', 'sw' + (name === current ? ' on' : ''));
+      s.style.background = THEMES[name][0];
+      s.style.boxShadow = 'inset 0 0 0 10px ' + THEMES[name][1];
+      s.addEventListener('click', function () { applyTheme(name); showMenu(); });
+      sw.appendChild(s);
+    });
+    openSheet('Speed Dial', [
+      row('Add site', function () { showForm(-1); }),
+      el('div', 'hint', 'Theme'),
+      sw,
+      row('Reset to default sites', function () {
+        saveList(DEFAULTS.slice());
+        closeSheet();
+        render();
+      }, 'danger'),
+      row('Close', closeSheet)
+    ]);
+  }
+
+  // ---- speed dial grid -----------------------------------------------
+  function makeTile(item, index) {
+    var tile = el('div', 'tile');
+    var icon = el('div', 'icon');
+    var img = new Image();
+    img.src = 'https://www.google.com/s2/favicons?sz=128&domain=' + encodeURIComponent(hostOf(item.url));
+    img.alt = '';
+    img.onerror = function () {
+      icon.innerHTML = '';
+      icon.appendChild(el('span', 'letter', (item.name || '?').charAt(0).toUpperCase()));
+    };
+    icon.appendChild(img);
+    tile.appendChild(icon);
+    tile.appendChild(el('div', 'label', item.name));
+
+    var timer = null, long = false;
+    function cancel() { clearTimeout(timer); }
+    tile.addEventListener('touchstart', function () {
+      long = false;
+      timer = setTimeout(function () { long = true; showTileActions(index); }, 550);
+    }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(function (ev) {
+      tile.addEventListener(ev, cancel, { passive: true });
+    });
+    tile.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    tile.addEventListener('click', function () {
+      if (long) { long = false; return; }
+      location.href = item.url;
+    });
+    return tile;
+  }
+
+  function render() {
+    grid.innerHTML = '';
+    loadList().forEach(function (item, i) { grid.appendChild(makeTile(item, i)); });
+    var add = el('div', 'tile add');
+    add.appendChild(el('div', 'icon', '+'));
+    add.appendChild(el('div', 'label', 'Add'));
+    add.addEventListener('click', function () { showForm(-1); });
+    grid.appendChild(add);
+  }
+
+  // ---- wire up -------------------------------------------------------
+  document.getElementById('searchForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    go(document.getElementById('q').value);
+  });
+  document.getElementById('menuBtn').addEventListener('click', showMenu);
+
+  applyTheme(loadTheme());
+  render();
+})();
+</script>
+</body>
+</html>

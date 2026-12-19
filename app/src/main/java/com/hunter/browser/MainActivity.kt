@@ -34,7 +34,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -55,6 +54,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -70,7 +70,10 @@ import java.net.URLEncoder
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val HOME_URL = "https://www.google.com"
+        // Hunter's own start page (app/src/main/assets/home.html), served over https
+        // by WebViewAssetLoader so it can keep its settings (localStorage).
+        private const val ASSET_HOST = "appassets.androidplatform.net"
+        private const val HOME_URL = "https://$ASSET_HOST/assets/home.html"
         private const val SEARCH_URL = "https://www.google.com/search?q="
 
         private const val PREFS = Prefs.NAME
@@ -125,6 +128,14 @@ class MainActivity : AppCompatActivity() {
     private var desktopMode = false
     private val adScriptHandlers = mutableMapOf<WebView, ScriptHandler>()
 
+    private val assetLoader by lazy {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+    }
+
+    private fun isHomeUrl(url: String?) = url != null && url.startsWith(HOME_URL)
+
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -158,9 +169,12 @@ class MainActivity : AppCompatActivity() {
         override fun shouldInterceptRequest(
             view: WebView,
             request: WebResourceRequest
-        ): WebResourceResponse? =
-            if (AdBlocker.shouldBlock(request)) AdBlocker.emptyResponse()
+        ): WebResourceResponse? {
+            // Serves the built-in start page from the app's assets.
+            assetLoader.shouldInterceptRequest(request.url)?.let { return it }
+            return if (AdBlocker.shouldBlock(request)) AdBlocker.emptyResponse()
             else super.shouldInterceptRequest(view, request)
+        }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (view !== current?.webView) return
@@ -536,7 +550,7 @@ class MainActivity : AppCompatActivity() {
                 title.text = tab.title.ifBlank {
                     Uri.parse(address).host ?: getString(R.string.blank_tab)
                 }
-                url.text = address
+                url.text = if (isHomeUrl(address)) "" else address
                 title.setTextColor(
                     ContextCompat.getColor(
                         this,
@@ -599,7 +613,7 @@ class MainActivity : AppCompatActivity() {
      * phone-width layout through their viewport meta tag. In desktop mode we replace it.
      */
     private fun applyDesktopViewport(view: WebView) {
-        if (!desktopMode) return
+        if (!desktopMode || isHomeUrl(view.url)) return
         view.evaluateJavascript(
             "(function(){var m=document.querySelector('meta[name=viewport]');" +
                 "if(!m){m=document.createElement('meta');m.name='viewport';" +
@@ -724,7 +738,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUrl(url: String?) {
         if (urlBar.hasFocus()) return
-        urlBar.setText(if (url == null || url.startsWith("data:")) "" else url)
+        // The start page shows an empty address bar (hint text) instead of its internal URL.
+        urlBar.setText(if (url == null || url.startsWith("data:") || isHomeUrl(url)) "" else url)
     }
 
     private fun setLoading(loading: Boolean) {
@@ -744,6 +759,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun shareCurrentPage() {
         val url = webView.url ?: return
+        if (isHomeUrl(url)) return
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
@@ -828,7 +844,6 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
             webView.clearCache(true)
             toast(R.string.data_cleared)
         }
@@ -843,7 +858,9 @@ class MainActivity : AppCompatActivity() {
     /** Puts a shortcut for the current page on the launcher's Home screen. */
     private fun addToHomeScreen() {
         val url = webView.url
-        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+        if (url == null || isHomeUrl(url) ||
+            !(url.startsWith("http://") || url.startsWith("https://"))
+        ) {
             toast(R.string.cannot_add_home)
             return
         }
