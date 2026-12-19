@@ -10,7 +10,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top bar: address / search field -->
+        <!-- Top bar: address / search field + reload -->
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
@@ -38,6 +38,16 @@
                 android:textColor="@color/text"
                 android:textColorHint="@color/hint"
                 android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/btnReload"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reload"
+                android:src="@drawable/ic_refresh"
+                app:tint="@color/icon" />
         </LinearLayout>
 
         <ProgressBar
@@ -55,8 +65,9 @@
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <WebView
-                android:id="@+id/webView"
+            <!-- Every tab's WebView is added here; only the current one is visible -->
+            <FrameLayout
+                android:id="@+id/webContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
@@ -99,15 +110,29 @@
                 android:src="@drawable/ic_home"
                 app:tint="@color/icon" />
 
-            <ImageButton
-                android:id="@+id/btnReload"
+            <!-- Tabs button: shows the number of open tabs -->
+            <FrameLayout
+                android:id="@+id/btnTabs"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/reload"
-                android:src="@drawable/ic_refresh"
-                app:tint="@color/icon" />
+                android:clickable="true"
+                android:contentDescription="@string/tabs"
+                android:focusable="true">
+
+                <TextView
+                    android:id="@+id/tabCount"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_tab_count"
+                    android:gravity="center"
+                    android:text="1"
+                    android:textColor="@color/icon"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
 
             <ImageButton
                 android:id="@+id/btnSettings"

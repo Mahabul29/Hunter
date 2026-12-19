@@ -3,15 +3,23 @@ package com.hunter.browser
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Message
 import android.text.TextUtils
+import android.util.Rational
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -19,38 +27,40 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
-import android.webkit.ValueCallback
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import android.app.PictureInPictureParams
-import android.content.res.Configuration
-import android.util.Rational
-import android.webkit.WebStorage
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.net.URLEncoder
 
 /**
- * Hunter: a small WebView based browser.
+ * Hunter: a small WebView based browser with tabs.
  *
  * Change HOME_URL / SEARCH_URL below to change the start page or the search engine.
  */
@@ -65,9 +75,15 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_DESKTOP = "desktop_site"
         private const val KEY_AUTO_PIP = "auto_pip"
 
+        private const val STATE_URLS = "tab_urls"
+        private const val STATE_CURRENT = "tab_current"
+
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/124.0.0.0 Safari/537.36"
+
+        // Layout width (in CSS px) that pages get in desktop mode.
+        private const val DESKTOP_VIEWPORT_WIDTH = 1024
     }
 
     private data class PendingDownload(
@@ -77,19 +93,33 @@ class MainActivity : AppCompatActivity() {
         val mimeType: String?
     )
 
-    private lateinit var webView: WebView
+    /** One browser tab: its own WebView plus a little bookkeeping. */
+    private class Tab(val webView: WebView, val parent: Tab?) {
+        var title: String = ""
+        var pendingUrl: String? = null
+    }
+
+    private val tabs = mutableListOf<Tab>()
+    private var current: Tab? = null
+
+    /** WebView of the tab that is on screen right now. */
+    private val webView: WebView get() = current!!.webView
+
     private lateinit var urlBar: EditText
     private lateinit var progress: ProgressBar
     private lateinit var swipe: SwipeRefreshLayout
+    private lateinit var webContainer: FrameLayout
     private lateinit var btnBack: ImageButton
     private lateinit var btnForward: ImageButton
     private lateinit var btnReload: ImageButton
+    private lateinit var tabCount: TextView
     private lateinit var fullscreenContainer: FrameLayout
     private lateinit var topBar: View
     private lateinit var bottomBar: View
 
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     private var mobileUserAgent = ""
+    private var desktopMode = false
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -113,181 +143,147 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+    // -------------------------------------------------- Shared client objects
 
-        webView = findViewById(R.id.webView)
-        urlBar = findViewById(R.id.urlBar)
-        progress = findViewById(R.id.progress)
-        swipe = findViewById(R.id.swipe)
-        btnBack = findViewById(R.id.btnBack)
-        btnForward = findViewById(R.id.btnForward)
-        btnReload = findViewById(R.id.btnReload)
-        fullscreenContainer = findViewById(R.id.fullscreenContainer)
-        topBar = findViewById(R.id.topBar)
-        bottomBar = findViewById(R.id.bottomBar)
-        AdBlocker.enabled = prefs.getBoolean(KEY_ADBLOCK, true)
+    private val tabClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(
+            view: WebView,
+            request: WebResourceRequest
+        ): Boolean = handleExternalScheme(request.url)
 
-        setupWebView()
-        setupControls()
-        setupBackHandler()
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest
+        ): WebResourceResponse? =
+            if (AdBlocker.shouldBlock(request)) AdBlocker.emptyResponse()
+            else super.shouldInterceptRequest(view, request)
 
-        val restored = savedInstanceState?.let { webView.restoreState(it) }
-        if (restored == null && !loadFromIntent(intent)) {
-            webView.loadUrl(HOME_URL)
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (view !== current?.webView) return
+            setLoading(true)
+            showUrl(url)
         }
-        updateNav()
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            applyDesktopViewport(view)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            applyDesktopViewport(view)
+            if (view !== current?.webView) return
+            setLoading(false)
+            swipe.isRefreshing = false
+            showUrl(url)
+            updateNav()
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (view !== current?.webView) return
+            showUrl(url)
+            updateNav()
+        }
+
+        override fun onReceivedError(
+            view: WebView,
+            request: WebResourceRequest,
+            error: WebResourceError
+        ) {
+            if (!request.isForMainFrame) return
+            val failing = request.url.toString()
+            val html = """
+                <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  body{background:#14161C;color:#fff;font-family:sans-serif;padding:32px;text-align:center}
+                  h2{margin-top:25vh}
+                  p{color:#8A8F9C;word-break:break-all}
+                </style></head><body>
+                <h2>Page could not be loaded</h2>
+                <p>${TextUtils.htmlEncode(error.description.toString())}</p>
+                <p>${TextUtils.htmlEncode(failing)}</p>
+                <p>Pull down or tap reload to try again.</p>
+                </body></html>
+            """.trimIndent()
+            view.loadDataWithBaseURL(failing, html, "text/html", "UTF-8", failing)
+        }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        loadFromIntent(intent)
-    }
+    private val tabChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (view !== current?.webView) return
+            progress.progress = newProgress
+            progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+        }
 
-    private fun loadFromIntent(intent: Intent?): Boolean {
-        val data = intent?.data
-        if (intent?.action == Intent.ACTION_VIEW && data != null) {
-            webView.loadUrl(data.toString())
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            tabs.firstOrNull { it.webView === view }?.title = title.orEmpty()
+        }
+
+        // Links that open in a new window (target=_blank, window.open) become new tabs.
+        // Pop-ups that were not started by the user are blocked.
+        override fun onCreateWindow(
+            view: WebView,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message
+        ): Boolean {
+            if (!isUserGesture) return false
+            val tab = createTab(null, select = true, parent = current)
+            val transport = resultMsg.obj as WebView.WebViewTransport
+            transport.webView = tab.webView
+            resultMsg.sendToTarget()
             return true
         }
-        return false
+
+        override fun onCloseWindow(window: WebView) {
+            tabs.firstOrNull { it.webView === window }?.let { closeTab(it) }
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams
+        ): Boolean {
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = callback
+            return try {
+                fileChooser.launch(params.createIntent())
+                true
+            } catch (e: ActivityNotFoundException) {
+                filePathCallback = null
+                callback.onReceiveValue(null)
+                false
+            }
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (customView != null) {
+                callback.onCustomViewHidden()
+                return
+            }
+            customView = view
+            customViewCallback = callback
+            fullscreenContainer.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            fullscreenContainer.visibility = View.VISIBLE
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+
+        override fun onHideCustomView() {
+            hideCustomView()
+        }
     }
 
-    // ---------------------------------------------------------------- WebView
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            allowFileAccess = false
-            allowContentAccess = false
-            // Look like a normal mobile browser instead of an embedded WebView.
-            userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
-        }
-
-        mobileUserAgent = webView.settings.userAgentString
-        applyDesktopMode(prefs.getBoolean(KEY_DESKTOP, false), reload = false)
-
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
-        }
-
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
-            ): Boolean = handleExternalScheme(request.url)
-
-            override fun shouldInterceptRequest(
-                view: WebView,
-                request: WebResourceRequest
-            ): WebResourceResponse? =
-                if (AdBlocker.shouldBlock(request)) AdBlocker.emptyResponse()
-                else super.shouldInterceptRequest(view, request)
-
-            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-                setLoading(true)
-                showUrl(url)
-            }
-
-            override fun onPageFinished(view: WebView, url: String?) {
-                setLoading(false)
-                swipe.isRefreshing = false
-                showUrl(url)
-                updateNav()
-            }
-
-            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-                showUrl(url)
-                updateNav()
-            }
-
-            override fun onReceivedError(
-                view: WebView,
-                request: WebResourceRequest,
-                error: WebResourceError
-            ) {
-                if (!request.isForMainFrame) return
-                val failing = request.url.toString()
-                val html = """
-                    <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-                    <style>
-                      body{background:#14161C;color:#fff;font-family:sans-serif;padding:32px;text-align:center}
-                      h2{margin-top:25vh}
-                      p{color:#8A8F9C;word-break:break-all}
-                    </style></head><body>
-                    <h2>Page could not be loaded</h2>
-                    <p>${TextUtils.htmlEncode(error.description.toString())}</p>
-                    <p>${TextUtils.htmlEncode(failing)}</p>
-                    <p>Pull down or tap reload to try again.</p>
-                    </body></html>
-                """.trimIndent()
-                view.loadDataWithBaseURL(failing, html, "text/html", "UTF-8", failing)
-            }
-        }
-
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, newProgress: Int) {
-                progress.progress = newProgress
-                progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-            }
-
-            override fun onShowFileChooser(
-                webView: WebView,
-                callback: ValueCallback<Array<Uri>>,
-                params: FileChooserParams
-            ): Boolean {
-                filePathCallback?.onReceiveValue(null)
-                filePathCallback = callback
-                return try {
-                    fileChooser.launch(params.createIntent())
-                    true
-                } catch (e: ActivityNotFoundException) {
-                    filePathCallback = null
-                    callback.onReceiveValue(null)
-                    false
-                }
-            }
-
-            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                if (customView != null) {
-                    callback.onCustomViewHidden()
-                    return
-                }
-                customView = view
-                customViewCallback = callback
-                fullscreenContainer.addView(
-                    view,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                )
-                fullscreenContainer.visibility = View.VISIBLE
-                WindowInsetsControllerCompat(window, window.decorView).apply {
-                    systemBarsBehavior =
-                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    hide(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-
-            override fun onHideCustomView() {
-                hideCustomView()
-            }
-        }
-
-        webView.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+    private val downloadListener =
+        DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             if (url.startsWith("blob:") || url.startsWith("data:")) {
                 toast(R.string.download_blob)
                 return@DownloadListener
@@ -303,8 +299,281 @@ class MainActivity : AppCompatActivity() {
             } else {
                 enqueueDownload(pending)
             }
-        })
+        }
+
+    // -------------------------------------------------------------- Lifecycle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        urlBar = findViewById(R.id.urlBar)
+        progress = findViewById(R.id.progress)
+        swipe = findViewById(R.id.swipe)
+        webContainer = findViewById(R.id.webContainer)
+        btnBack = findViewById(R.id.btnBack)
+        btnForward = findViewById(R.id.btnForward)
+        btnReload = findViewById(R.id.btnReload)
+        tabCount = findViewById(R.id.tabCount)
+        fullscreenContainer = findViewById(R.id.fullscreenContainer)
+        topBar = findViewById(R.id.topBar)
+        bottomBar = findViewById(R.id.bottomBar)
+
+        AdBlocker.enabled = prefs.getBoolean(KEY_ADBLOCK, true)
+        desktopMode = prefs.getBoolean(KEY_DESKTOP, false)
+
+        setupControls()
+        setupBackHandler()
+
+        val savedUrls = savedInstanceState?.getStringArrayList(STATE_URLS)
+        if (!savedUrls.isNullOrEmpty()) {
+            // The app was killed in the background: bring the tabs back (loaded when opened).
+            savedUrls.forEach { url ->
+                createTab(null, select = false).pendingUrl = url.ifEmpty { HOME_URL }
+            }
+            val index = (savedInstanceState?.getInt(STATE_CURRENT, 0) ?: 0)
+                .coerceIn(0, tabs.size - 1)
+            selectTab(tabs[index])
+        } else if (!loadFromIntent(intent)) {
+            createTab(HOME_URL)
+        }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        loadFromIntent(intent)
+    }
+
+    /** Links from other apps and Home screen shortcuts open in a new tab. */
+    private fun loadFromIntent(intent: Intent?): Boolean {
+        val data = intent?.data
+        if (intent?.action == Intent.ACTION_VIEW && data != null) {
+            createTab(data.toString())
+            return true
+        }
+        return false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(
+            STATE_URLS,
+            ArrayList(tabs.map { it.webView.url ?: it.pendingUrl ?: "" })
+        )
+        outState.putInt(STATE_CURRENT, tabs.indexOf(current).coerceAtLeast(0))
+    }
+
+    override fun onPause() {
+        // Keep the page (and its video) running while in Picture-in-Picture.
+        if (!isInPictureInPictureMode) current?.webView?.onPause()
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        current?.webView?.onResume()
+    }
+
+    override fun onDestroy() {
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        tabs.forEach {
+            webContainer.removeView(it.webView)
+            it.webView.stopLoading()
+            it.webView.destroy()
+        }
+        tabs.clear()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------- Tabs
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(): WebView {
+        val wv = WebView(this)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportMultipleWindows(true)
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowFileAccess = false
+            allowContentAccess = false
+            // Look like a normal mobile browser instead of an embedded WebView.
+            if (mobileUserAgent.isEmpty()) {
+                mobileUserAgent = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
+            }
+            userAgentString = if (desktopMode) DESKTOP_UA else mobileUserAgent
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.webViewClient = tabClient
+        wv.webChromeClient = tabChromeClient
+        wv.setDownloadListener(downloadListener)
+        return wv
+    }
+
+    private fun createTab(url: String?, select: Boolean = true, parent: Tab? = null): Tab {
+        val wv = createWebView()
+        wv.visibility = View.GONE
+        webContainer.addView(
+            wv,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val tab = Tab(wv, parent)
+        tabs.add(tab)
+        if (select) selectTab(tab)
+        if (url != null) wv.loadUrl(url)
+        updateTabCount()
+        return tab
+    }
+
+    private fun selectTab(tab: Tab) {
+        if (current === tab) {
+            refreshUi()
+            return
+        }
+        current?.let {
+            it.webView.visibility = View.GONE
+            it.webView.onPause()
+        }
+        current = tab
+        tab.webView.visibility = View.VISIBLE
+        tab.webView.onResume()
+        tab.pendingUrl?.let {
+            tab.pendingUrl = null
+            tab.webView.loadUrl(it)
+        }
+        tab.webView.requestFocus()
+        refreshUi()
+    }
+
+    private fun closeTab(tab: Tab) {
+        val index = tabs.indexOf(tab)
+        if (index < 0) return
+        val wasCurrent = current === tab
+        tabs.removeAt(index)
+        webContainer.removeView(tab.webView)
+        tab.webView.stopLoading()
+        tab.webView.destroy()
+
+        if (tabs.isEmpty()) {
+            current = null
+            createTab(HOME_URL)
+        } else if (wasCurrent) {
+            current = null
+            val next = tab.parent?.takeIf { it in tabs } ?: tabs[minOf(index, tabs.size - 1)]
+            selectTab(next)
+        }
+        updateTabCount()
+    }
+
+    private fun newTab() {
+        createTab(HOME_URL)
+        urlBar.setText("")
+        urlBar.requestFocus()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(urlBar, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun showTabs() {
+        val dialog = BottomSheetDialog(this)
+        val sheet = layoutInflater.inflate(R.layout.sheet_tabs, null)
+        val list = sheet.findViewById<LinearLayout>(R.id.tabList)
+
+        fun render() {
+            list.removeAllViews()
+            tabs.toList().forEach { tab ->
+                val row = layoutInflater.inflate(R.layout.item_tab, list, false)
+                val title = row.findViewById<TextView>(R.id.tabTitle)
+                val url = row.findViewById<TextView>(R.id.tabUrl)
+                val address = tab.webView.url ?: tab.pendingUrl.orEmpty()
+                title.text = tab.title.ifBlank {
+                    Uri.parse(address).host ?: getString(R.string.blank_tab)
+                }
+                url.text = address
+                title.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        if (tab === current) R.color.accent else R.color.text
+                    )
+                )
+                row.setOnClickListener {
+                    dialog.dismiss()
+                    selectTab(tab)
+                }
+                row.findViewById<View>(R.id.tabClose).setOnClickListener {
+                    closeTab(tab)
+                    render()
+                }
+                list.addView(row)
+            }
+        }
+        render()
+
+        sheet.findViewById<View>(R.id.btnNewTab).setOnClickListener {
+            dialog.dismiss()
+            newTab()
+        }
+
+        dialog.setContentView(sheet)
+        dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    private fun updateTabCount() {
+        tabCount.text = tabs.size.toString()
+    }
+
+    /** Syncs address bar, buttons and progress with the tab that is now on screen. */
+    private fun refreshUi() {
+        val wv = current?.webView ?: return
+        urlBar.clearFocus()
+        showUrl(wv.url ?: current?.pendingUrl)
+        val loading = wv.progress in 1..99
+        setLoading(loading)
+        progress.progress = wv.progress
+        progress.visibility = if (loading) View.VISIBLE else View.GONE
+        swipe.isRefreshing = false
+        updateNav()
+        updateTabCount()
+    }
+
+    // ---------------------------------------------------------- Desktop mode
+
+    private fun applyDesktopMode(enabled: Boolean, reload: Boolean) {
+        desktopMode = enabled
+        tabs.forEach {
+            it.webView.settings.userAgentString = if (enabled) DESKTOP_UA else mobileUserAgent
+        }
+        if (reload) current?.webView?.reload()
+    }
+
+    /**
+     * Changing the user agent is not enough: most mobile-friendly pages still ask for a
+     * phone-width layout through their viewport meta tag. In desktop mode we replace it.
+     */
+    private fun applyDesktopViewport(view: WebView) {
+        if (!desktopMode) return
+        view.evaluateJavascript(
+            "(function(){var m=document.querySelector('meta[name=viewport]');" +
+                "if(!m){m=document.createElement('meta');m.name='viewport';" +
+                "(document.head||document.documentElement).appendChild(m);}" +
+                "m.setAttribute('content','width=$DESKTOP_VIEWPORT_WIDTH');})();",
+            null
+        )
+    }
+
+    // ------------------------------------------------------- External links
 
     /** Opens tel:, mailto:, intent:, market: etc. in other apps. Returns true if handled. */
     private fun handleExternalScheme(uri: Uri): Boolean {
@@ -361,22 +630,32 @@ class MainActivity : AppCompatActivity() {
         btnReload.setOnClickListener {
             if (isLoading) webView.stopLoading() else webView.reload()
         }
+        findViewById<View>(R.id.btnTabs).apply {
+            setOnClickListener { showTabs() }
+            setOnLongClickListener {
+                newTab()
+                true
+            }
+        }
         findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { showSettings() }
 
         swipe.setColorSchemeResources(R.color.accent)
         swipe.setProgressBackgroundColorSchemeResource(R.color.field)
-        swipe.setOnRefreshListener { webView.reload() }
+        swipe.setOnRefreshListener { current?.webView?.reload() }
         // Only allow pull-to-refresh when the page is scrolled to the very top.
-        swipe.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+        swipe.setOnChildScrollUpCallback { _, _ -> (current?.webView?.scrollY ?: 0) > 0 }
     }
 
     private fun setupBackHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                val tab = current
                 when {
                     customView != null -> hideCustomView()
                     urlBar.hasFocus() -> urlBar.clearFocus()
-                    webView.canGoBack() -> webView.goBack()
+                    tab != null && tab.webView.canGoBack() -> tab.webView.goBack()
+                    // A tab opened from another page closes and returns to that page.
+                    tab != null && tab.parent != null -> closeTab(tab)
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -418,10 +697,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNav() {
-        btnBack.isEnabled = webView.canGoBack()
-        btnBack.alpha = if (webView.canGoBack()) 1f else 0.35f
-        btnForward.isEnabled = webView.canGoForward()
-        btnForward.alpha = if (webView.canGoForward()) 1f else 0.35f
+        val wv = current?.webView
+        val canBack = wv?.canGoBack() == true
+        val canForward = wv?.canGoForward() == true
+        btnBack.isEnabled = canBack
+        btnBack.alpha = if (canBack) 1f else 0.35f
+        btnForward.isEnabled = canForward
+        btnForward.alpha = if (canForward) 1f else 0.35f
     }
 
     private fun shareCurrentPage() {
@@ -471,34 +753,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // -------------------------------------------------------------- Lifecycle
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        webView.saveState(outState)
-    }
-
-    override fun onPause() {
-        // Keep the page (and its video) running while in Picture-in-Picture.
-        if (!isInPictureInPictureMode) webView.onPause()
-        CookieManager.getInstance().flush()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        webView.onResume()
-    }
-
-    override fun onDestroy() {
-        filePathCallback?.onReceiveValue(null)
-        filePathCallback = null
-        (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.stopLoading()
-        webView.destroy()
-        super.onDestroy()
-    }
-
     // --------------------------------------------------------------- Settings
 
     private fun showSettings() {
@@ -513,7 +767,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         sheet.findViewById<MaterialSwitch>(R.id.swDesktop).apply {
-            isChecked = prefs.getBoolean(KEY_DESKTOP, false)
+            isChecked = desktopMode
             setOnCheckedChangeListener { _, on ->
                 prefs.edit().putBoolean(KEY_DESKTOP, on).apply()
                 applyDesktopMode(on, reload = true)
@@ -528,6 +782,10 @@ class MainActivity : AppCompatActivity() {
         sheet.findViewById<View>(R.id.rowPip).setOnClickListener {
             dialog.dismiss()
             enterPip()
+        }
+        sheet.findViewById<View>(R.id.rowAddHome).setOnClickListener {
+            dialog.dismiss()
+            addToHomeScreen()
         }
         sheet.findViewById<View>(R.id.rowShare).setOnClickListener {
             dialog.dismiss()
@@ -547,9 +805,50 @@ class MainActivity : AppCompatActivity() {
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 
-    private fun applyDesktopMode(enabled: Boolean, reload: Boolean) {
-        webView.settings.userAgentString = if (enabled) DESKTOP_UA else mobileUserAgent
-        if (reload) webView.reload()
+    // ---------------------------------------------------- Add to Home screen
+
+    /** Puts a shortcut for the current page on the launcher's Home screen. */
+    private fun addToHomeScreen() {
+        val url = webView.url
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            toast(R.string.cannot_add_home)
+            return
+        }
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            toast(R.string.pin_unsupported)
+            return
+        }
+        val host = Uri.parse(url).host?.removePrefix("www.") ?: "Hunter"
+        val label = (current?.title?.takeIf { it.isNotBlank() } ?: host).take(24)
+
+        val launch = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+        }
+        val shortcut = ShortcutInfoCompat.Builder(this, "site_" + url.hashCode())
+            .setShortLabel(label)
+            .setLongLabel(label)
+            .setIcon(makeLetterIcon(host.firstOrNull()?.uppercaseChar()?.toString() ?: "H"))
+            .setIntent(launch)
+            .build()
+        ShortcutManagerCompat.requestPinShortcut(this, shortcut, null)
+    }
+
+    /** Simple icon: the site's first letter on an orange background. */
+    private fun makeLetterIcon(letter: String): IconCompat {
+        val size = 432 // 108dp at 4x, the adaptive icon canvas
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(ContextCompat.getColor(this, R.color.accent))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = size * 0.36f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val y = size / 2f - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(letter, size / 2f, y, paint)
+        return IconCompat.createWithAdaptiveBitmap(bitmap)
     }
 
     // ------------------------------------------------------ Picture-in-Picture
