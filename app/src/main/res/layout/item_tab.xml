@@ -53,6 +53,6 @@
             android:padding="9dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_close"
-            app:tint="@color/text" />
+            app:tint="@color/icon" />
     </LinearLayout>
 </FrameLayout>

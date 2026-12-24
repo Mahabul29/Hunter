@@ -28,6 +28,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -71,7 +73,7 @@ import org.json.JSONTokener
 /**
  * Hunter: a small WebView based browser with tabs.
  *
- * Change HOME_URL / SEARCH_URL below to change the start page or the search engine.
+ * Change HOME_URL to change the start page. Search engines are listed in Prefs.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -80,7 +82,7 @@ class MainActivity : AppCompatActivity() {
         // by WebViewAssetLoader so it can keep its settings (localStorage).
         private const val ASSET_HOST = "appassets.androidplatform.net"
         private const val HOME_URL = "https://$ASSET_HOST/assets/home.html"
-        private const val SEARCH_URL = "https://www.google.com/search?q="
+        private const val HOME_SEARCH_URL = "https://$ASSET_HOST/search"
 
         private const val PREFS = Prefs.NAME
         private const val KEY_ADBLOCK = Prefs.ADBLOCK
@@ -157,6 +159,27 @@ class MainActivity : AppCompatActivity() {
     private var mobileUserAgent = ""
     private var desktopMode = false
     private val adScriptHandlers = mutableMapOf<WebView, ScriptHandler>()
+    private val history by lazy { HistoryStore(this) }
+    private val permissions = WebPermissions(this)
+
+    private val historyScreen =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val url = result.data?.getStringExtra(HistoryActivity.EXTRA_URL)
+            if (url != null) webView.loadUrl(url)
+        }
+
+    /** The start page, told which language and colours to use. */
+    private fun homeUrl(): String {
+        val config = resources.configuration
+        val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val light = if (night == Configuration.UI_MODE_NIGHT_YES) 0 else 1
+        return "$HOME_URL?lang=${config.locales[0].language}&light=$light"
+    }
+
+    private fun goHome(wv: WebView) {
+        wv.settings.javaScriptEnabled = true // the start page needs it
+        wv.loadUrl(homeUrl())
+    }
 
     private val assetLoader by lazy {
         WebViewAssetLoader.Builder()
@@ -194,7 +217,16 @@ class MainActivity : AppCompatActivity() {
         override fun shouldOverrideUrlLoading(
             view: WebView,
             request: WebResourceRequest
-        ): Boolean = handleExternalScheme(request.url)
+        ): Boolean {
+            val url = request.url.toString()
+            // Searches typed on the start page go to the chosen search engine.
+            if (url.startsWith(HOME_SEARCH_URL) && isHomeUrl(view.url)) {
+                val query = request.url.getQueryParameter("q").orEmpty()
+                view.loadUrl(Prefs.searchUrl(view.context) + URLEncoder.encode(query, "UTF-8"))
+                return true
+            }
+            return handleExternalScheme(request.url)
+        }
 
         override fun shouldInterceptRequest(
             view: WebView,
@@ -208,6 +240,8 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             tabs.firstOrNull { it.webView === view }?.favicon = favicon
+            view.settings.javaScriptEnabled =
+                isHomeUrl(url) || prefs.getBoolean(Prefs.JAVASCRIPT, true)
             if (view !== current?.webView) return
             setLoading(true)
             showUrl(url)
@@ -228,6 +262,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            if (url != null && !isReload && !isHomeUrl(url)) history.add(url, view.title.orEmpty())
             if (view !== current?.webView) return
             showUrl(url)
         }
@@ -246,10 +281,10 @@ class MainActivity : AppCompatActivity() {
                   h2{margin-top:25vh}
                   p{color:#8A8F9C;word-break:break-all}
                 </style></head><body>
-                <h2>Page could not be loaded</h2>
+                <h2>${TextUtils.htmlEncode(getString(R.string.load_error))}</h2>
                 <p>${TextUtils.htmlEncode(error.description.toString())}</p>
                 <p>${TextUtils.htmlEncode(failing)}</p>
-                <p>Pull down or tap reload to try again.</p>
+                <p>${TextUtils.htmlEncode(getString(R.string.load_retry))}</p>
                 </body></html>
             """.trimIndent()
             view.loadDataWithBaseURL(failing, html, "text/html", "UTF-8", failing)
@@ -265,6 +300,8 @@ class MainActivity : AppCompatActivity() {
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             tabs.firstOrNull { it.webView === view }?.title = title.orEmpty()
+            val url = view.url
+            if (url != null && !title.isNullOrBlank()) history.setTitle(url, title)
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
@@ -279,7 +316,7 @@ class MainActivity : AppCompatActivity() {
             isUserGesture: Boolean,
             resultMsg: Message
         ): Boolean {
-            if (!isUserGesture) return false
+            if (!isUserGesture && !prefs.getBoolean(Prefs.POPUPS, false)) return false
             val tab = createTab(null, select = true, parent = current)
             val transport = resultMsg.obj as WebView.WebViewTransport
             transport.webView = tab.webView
@@ -289,6 +326,17 @@ class MainActivity : AppCompatActivity() {
 
         override fun onCloseWindow(window: WebView) {
             tabs.firstOrNull { it.webView === window }?.let { closeTab(it) }
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            permissions.onPermissionRequest(request)
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(
+            origin: String,
+            callback: GeolocationPermissions.Callback
+        ) {
+            permissions.onLocationRequest(origin, callback)
         }
 
         override fun onShowFileChooser(
@@ -380,13 +428,14 @@ class MainActivity : AppCompatActivity() {
         if (!savedUrls.isNullOrEmpty()) {
             // The app was killed in the background: bring the tabs back (loaded when opened).
             savedUrls.forEach { url ->
-                createTab(null, select = false).pendingUrl = url.ifEmpty { HOME_URL }
+                createTab(null, select = false).pendingUrl =
+                    if (url.isEmpty() || isHomeUrl(url)) homeUrl() else url
             }
             val index = (savedInstanceState?.getInt(STATE_CURRENT, 0) ?: 0)
                 .coerceIn(0, tabs.size - 1)
             selectTab(tabs[index])
         } else if (!loadFromIntent(intent)) {
-            createTab(HOME_URL)
+            createTab(homeUrl())
         }
     }
 
@@ -398,6 +447,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Links from other apps and Home screen shortcuts open in a new tab. */
     private fun loadFromIntent(intent: Intent?): Boolean {
+        if (intent?.action == SearchWidget.ACTION_SEARCH) {
+            newTab()
+            urlBar.postDelayed({ focusSearch() }, 300)
+            return true
+        }
         val data = intent?.data
         if (intent?.action == Intent.ACTION_VIEW && data != null) {
             createTab(data.toString())
@@ -425,6 +479,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         current?.webView?.onResume()
+        // Settings may have changed on the settings screen.
+        tabs.forEach {
+            Prefs.applyTo(it.webView)
+            if (isHomeUrl(it.webView.url)) it.webView.settings.javaScriptEnabled = true
+        }
     }
 
     override fun onDestroy() {
@@ -463,7 +522,7 @@ class MainActivity : AppCompatActivity() {
             }
             userAgentString = if (desktopMode) DESKTOP_UA else mobileUserAgent
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        Prefs.applyTo(wv)
         wv.webViewClient = tabClient
         wv.webChromeClient = tabChromeClient
         wv.setDownloadListener(downloadListener)
@@ -512,7 +571,10 @@ class MainActivity : AppCompatActivity() {
         val tab = Tab(wv, parent)
         tabs.add(tab)
         if (select) selectTab(tab)
-        if (url != null) wv.loadUrl(url)
+        if (url != null) {
+            if (isHomeUrl(url)) wv.settings.javaScriptEnabled = true
+            wv.loadUrl(url)
+        }
         updateTabCount()
         return tab
     }
@@ -550,7 +612,7 @@ class MainActivity : AppCompatActivity() {
 
         if (tabs.isEmpty()) {
             current = null
-            createTab(HOME_URL)
+            createTab(homeUrl())
         } else if (wasCurrent) {
             current = null
             val next = tab.parent?.takeIf { it in tabs } ?: tabs[minOf(index, tabs.size - 1)]
@@ -560,7 +622,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun newTab() {
-        createTab(HOME_URL)
+        createTab(homeUrl())
         urlBar.setText("")
         urlBar.requestFocus()
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
@@ -735,7 +797,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<ImageButton>(R.id.btnSearch).setOnClickListener { focusSearch() }
-        findViewById<ImageButton>(R.id.btnHome).setOnClickListener { webView.loadUrl(HOME_URL) }
+        findViewById<ImageButton>(R.id.btnHome).setOnClickListener { goHome(webView) }
         btnReload.setOnClickListener {
             if (isLoading) webView.stopLoading() else webView.reload()
         }
@@ -782,7 +844,7 @@ class MainActivity : AppCompatActivity() {
         webView.requestFocus()
     }
 
-    /** Full URLs open directly, things like "example.com" get https://, everything else is a Google search. */
+    /** Full URLs open directly, things like "example.com" get https://, everything else is searched. */
     private fun toUrl(input: String): String {
         val hasScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(input)
         if (hasScheme) return input
@@ -791,7 +853,7 @@ class MainActivity : AppCompatActivity() {
         return if (looksLikeHost) {
             "https://$input"
         } else {
-            SEARCH_URL + URLEncoder.encode(input, "UTF-8")
+            Prefs.searchUrl(this) + URLEncoder.encode(input, "UTF-8")
         }
     }
 
@@ -851,7 +913,11 @@ class MainActivity : AppCompatActivity() {
                 CookieManager.getInstance().getCookie(p.url)?.let { addRequestHeader("Cookie", it) }
                 setTitle(fileName)
                 setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    if (Prefs.get(this@MainActivity).getBoolean(Prefs.DOWNLOAD_NOTIFY, true)) {
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    } else {
+                        DownloadManager.Request.VISIBILITY_HIDDEN
+                    }
                 )
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             }
@@ -884,6 +950,18 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on ->
                 prefs.edit().putBoolean(KEY_AUTO_PIP, on).apply()
             }
+        }
+        sheet.findViewById<View>(R.id.rowHistory).setOnClickListener {
+            dialog.dismiss()
+            historyScreen.launch(Intent(this, HistoryActivity::class.java))
+        }
+        sheet.findViewById<View>(R.id.rowDownloads).setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
+        sheet.findViewById<View>(R.id.rowAllSettings).setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
         sheet.findViewById<View>(R.id.rowForward).setOnClickListener {
             dialog.dismiss()

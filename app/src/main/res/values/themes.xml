@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Hunter" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Hunter" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
         <item name="colorControlActivated">@color/accent</item>
         <item name="android:statusBarColor">@color/bar</item>
         <item name="android:navigationBarColor">@color/bar</item>
         <item name="android:windowBackground">@color/bar</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
     <style name="Theme.Hunter.TabSwitcher">
         <item name="android:windowBackground">@color/switcher_bg</item>

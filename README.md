@@ -1,6 +1,6 @@
 # Hunter
 
-Simple Android browser built with a `WebView`. Search and browsing run on Google.
+Simple Android browser built with a `WebView`. Google is the default search engine.
 
 ## Download
 
@@ -18,6 +18,11 @@ All builds: [Releases page](https://github.com/Mahabul29/Hunter/releases/tag/lat
 - Settings sheet: ad blocker on/off, desktop site, Picture-in-Picture, Add to Home screen (uses the site's logo as the icon, opens like a standalone app with no address bar or URL), share page, clear cookies and cache
 - Desktop site mode: desktop user agent plus a desktop-width layout
 - Picture-in-Picture: play a video fullscreen and press Home, it shrinks into a floating window
+- History and Downloads screens (long-press an entry to delete it)
+- Search engines: Google, Bing, DuckDuckGo, Brave, Yahoo
+- Home screen search widget, set as default browser, About page
+- Site settings: JavaScript, cookies, images, pop-ups, autoplay, location, camera, microphone
+- Appearance (light/dark/system, text size) and languages (English, Hindi, Bengali, Assamese)
 - Loading progress bar and pull-to-refresh
 - Downloads (Android DownloadManager), file upload, fullscreen video
 - Opens `tel:`, `mailto:` and app links in other apps
@@ -35,7 +40,7 @@ Every build is signed with the same key, so a new APK installs over the old one.
 
 | What | Where |
 | --- | --- |
-| Home page, search engine | `HOME_URL`, `SEARCH_URL` in `app/src/main/java/com/hunter/browser/MainActivity.kt` |
+| Home page, search engine | `HOME_URL` in `MainActivity.kt`, `ENGINES` in `Prefs.kt` |
 | App name | `app/src/main/res/values/strings.xml` |
 | Colors | `app/src/main/res/values/colors.xml` |
 | Icon | `app/src/main/res/drawable/ic_launcher_foreground.xml` |

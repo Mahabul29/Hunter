@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bar">#14161C</color>
-    <color name="field">#23262F</color>
+    <color name="bar">#FFFFFF</color>
+    <color name="field">#EEF0F4</color>
     <color name="accent">#FF5A36</color>
-    <color name="icon">#C9CCD6</color>
-    <color name="text">#FFFFFF</color>
-    <color name="hint">#8A8F9C</color>
+    <color name="icon">#444854</color>
+    <color name="text">#14161C</color>
+    <color name="hint">#636875</color>
     <color name="ic_background">#14161C</color>
-    <color name="switcher_bg">#202020</color>
+    <color name="switcher_bg">#F2F3F5</color>
+    <color name="header_start">#F2FFFFFF</color>
+    <color name="header_mid">#CCFFFFFF</color>
+    <color name="header_end">#00FFFFFF</color>
 </resources>
