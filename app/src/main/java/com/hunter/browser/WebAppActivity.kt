@@ -16,6 +16,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -54,6 +56,7 @@ class WebAppActivity : AppCompatActivity() {
     private lateinit var fullscreenContainer: FrameLayout
 
     private var customView: View? = null
+    private val permissions = WebPermissions(this)
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingDownload: Array<String?>? = null // url, userAgent, contentDisposition, mimeType
@@ -113,10 +116,7 @@ class WebAppActivity : AppCompatActivity() {
             allowContentAccess = false
             userAgentString = userAgentString.replace("; wv", "").replace("Version/4.0 ", "")
         }
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
-        }
+        Prefs.applyTo(webView)
 
         if (AdBlocker.enabled &&
             WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -132,7 +132,18 @@ class WebAppActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
-            ): Boolean = handleExternalScheme(request.url)
+            ): Boolean {
+                if (AdBlocker.isAdPage(request.url)) {
+                    AdBlocker.blocked.incrementAndGet()
+                    toast(R.string.popup_blocked)
+                    return true
+                }
+                if (needsAppPrompt(request)) {
+                    confirmOpenApp { handleExternalScheme(request.url) }
+                    return true
+                }
+                return handleExternalScheme(request.url)
+            }
 
             override fun shouldInterceptRequest(
                 view: WebView,
@@ -174,6 +185,17 @@ class WebAppActivity : AppCompatActivity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                permissions.onPermissionRequest(request)
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String,
+                callback: GeolocationPermissions.Callback
+            ) {
+                permissions.onLocationRequest(origin, callback)
+            }
+
             override fun onShowFileChooser(
                 webView: WebView,
                 callback: ValueCallback<Array<Uri>>,
@@ -317,7 +339,11 @@ class WebAppActivity : AppCompatActivity() {
                 CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
                 setTitle(fileName)
                 setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    if (Prefs.get(this@WebAppActivity).getBoolean(Prefs.DOWNLOAD_NOTIFY, true)) {
+                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    } else {
+                        DownloadManager.Request.VISIBILITY_HIDDEN
+                    }
                 )
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
             }

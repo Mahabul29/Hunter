@@ -1,11 +1,20 @@
 package com.hunter.browser
 
+import android.content.Context
+import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
- * Ad / tracker blocker with three layers:
+ * Ad / tracker blocker. Besides the built-in rules it downloads public block lists
+ * ([sources]) once a week. Three layers:
  *
  * 1. Network: sub-requests to known ad hosts ([blockedHosts]) or ad URL patterns
  *    ([blockedPaths]) get an empty response. The page you open itself is never blocked.
@@ -19,7 +28,81 @@ import java.io.ByteArrayInputStream
  */
 object AdBlocker {
 
+    @Volatile
     var enabled = true
+
+    /** Public block lists: StevenBlack (ads, malware) and HaGeZi (pop-up ads). */
+    private val sources = mapOf(
+        "stevenblack.txt" to
+            "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+        "popupads.txt" to
+            "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/popupads-onlydomains.txt"
+    )
+    private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+
+    @Volatile
+    private var listHosts: Set<String> = emptySet()
+    private val updating = AtomicBoolean(false)
+
+    /** Requests and pop-ups stopped since the app started. */
+    val blocked = AtomicInteger()
+
+    val ruleCount: Int get() = blockedHosts.size + listHosts.size
+
+    /** Loads the saved lists, then downloads any that are missing or old (all if [force]). */
+    fun update(context: Context, force: Boolean = false) {
+        if (!updating.compareAndSet(false, true)) return
+        val dir = File(context.applicationContext.filesDir, "blocklists")
+        thread {
+            try {
+                dir.mkdirs()
+                load(dir)
+                var changed = false
+                for ((name, address) in sources) {
+                    val file = File(dir, name)
+                    val old = System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
+                    if (force || old) changed = download(address, file) || changed
+                }
+                if (changed) load(dir)
+            } catch (e: Exception) {
+                // Keep whatever is already loaded.
+            } finally {
+                updating.set(false)
+            }
+        }
+    }
+
+    private fun load(dir: File) {
+        val hosts = HashSet<String>()
+        for (name in sources.keys) {
+            val file = File(dir, name)
+            if (file.exists()) file.forEachLine { line -> parse(line)?.let { hosts.add(it) } }
+        }
+        listHosts = hosts
+    }
+
+    /** Reads "0.0.0.0 ads.example.com" and plain "ads.example.com" lines. */
+    private fun parse(line: String): String? {
+        val text = line.substringBefore('#').trim()
+        if (text.isEmpty()) return null
+        val host = text.substringAfterLast(' ').substringAfterLast('\t').lowercase()
+        val valid = '.' in host && host.any { it.isLetter() } && host != "localhost.localdomain"
+        return if (valid) host else null
+    }
+
+    /** Replaces [file] only with a complete, sensible looking list. */
+    private fun download(address: String, file: File): Boolean = try {
+        val temp = File(file.path + ".tmp")
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        check(connection.responseCode == 200)
+        connection.inputStream.use { input -> temp.outputStream().use { input.copyTo(it) } }
+        check(temp.useLines { lines -> lines.count { parse(it) != null } } > 500)
+        temp.renameTo(file)
+    } catch (e: Exception) {
+        false
+    }
 
     private val blockedHosts: Set<String> = setOf(
         // Google ads / tracking
@@ -65,16 +148,24 @@ object AdBlocker {
     fun shouldBlock(request: WebResourceRequest): Boolean {
         if (!enabled || request.isForMainFrame) return false
         val host = request.url.host?.lowercase() ?: return false
-        if (isBlockedHost(host)) return true
-        val path = request.url.path ?: return false
-        return blockedPaths.any { path.contains(it) }
+        val path = request.url.path.orEmpty()
+        val block = isBlockedHost(host) || blockedPaths.any { path.contains(it) }
+        if (block) blocked.incrementAndGet()
+        return block
+    }
+
+    /** True if a whole page on this host is an ad (used for pop-ups and redirects). */
+    fun isAdPage(url: Uri): Boolean {
+        val host = url.host?.lowercase() ?: return false
+        return enabled && isBlockedHost(host)
     }
 
     private fun isBlockedHost(host: String): Boolean {
         val parts = host.split('.')
         // Check "a.b.c.com", "b.c.com", "c.com" (never the bare TLD).
         for (i in 0 until parts.size - 1) {
-            if (parts.subList(i, parts.size).joinToString(".") in blockedHosts) return true
+            val domain = parts.subList(i, parts.size).joinToString(".")
+            if (domain in blockedHosts || domain in listHosts) return true
         }
         return false
     }

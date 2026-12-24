@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hunter</string>
-    <string name="url_hint">Search Google or type URL</string>
+    <string name="app_name" translatable="false">Hunter</string>
+    <string name="url_hint">Search or type URL</string>
     <string name="back">Back</string>
     <string name="forward">Forward</string>
     <string name="home">Home</string>
@@ -16,7 +16,7 @@
     <string name="add_home">Add to Home screen</string>
     <string name="preparing_shortcut">Getting the site logo...</string>
     <string name="cannot_add_home">Open a website first, then add it to the Home screen</string>
-    <string name="pin_unsupported">Your launcher does not support adding shortcuts</string>
+    <string name="pin_unsupported">Your launcher does not support this</string>
     <string name="adblock">Ad blocker</string>
     <string name="desktop_site">Desktop site</string>
     <string name="auto_pip">Auto Picture-in-Picture (fullscreen video)</string>
@@ -31,4 +31,55 @@
     <string name="download_denied">Storage permission denied</string>
     <string name="download_blob">This download type is not supported</string>
     <string name="no_app">No app found to open this link</string>
+    <string name="history">History</string>
+    <string name="history_empty">No history yet</string>
+    <string name="remove_history">Remove this page from history?</string>
+    <string name="clear_history">Clear history</string>
+    <string name="clear_history_confirm">Delete all history?</string>
+    <string name="delete">Delete</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloads_empty">No downloads yet</string>
+    <string name="remove_download">Delete this downloaded file?</string>
+    <string name="download_done">Downloaded</string>
+    <string name="download_running">Downloading</string>
+    <string name="cannot_open_file">Cannot open this file</string>
+    <string name="all_settings">More settings</string>
+    <string name="search_engine">Search engine</string>
+    <string name="theme">Appearance</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="text_size">Text size</string>
+    <string name="language">Language</string>
+    <string name="default_browser">Set as default browser</string>
+    <string name="already_default">Hunter is already your default browser</string>
+    <string name="site_settings">Site settings</string>
+    <string name="download_notifications">Download notifications</string>
+    <string name="notifications_note">Websites cannot send notifications in Hunter.</string>
+    <string name="add_widget">Add search widget to Home screen</string>
+    <string name="about">About Hunter</string>
+    <string name="version">Version</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="source_code">Source code</string>
+    <string name="about_text">Hunter is a small Android browser with tabs and a built-in ad blocker.</string>
+    <string name="site_javascript">JavaScript</string>
+    <string name="site_cookies">Cookies</string>
+    <string name="site_third_party">Third-party cookies</string>
+    <string name="site_images">Images</string>
+    <string name="site_popups">Pop-ups</string>
+    <string name="site_autoplay">Autoplay media</string>
+    <string name="site_ask_note">When these are on, sites must still ask you first.</string>
+    <string name="site_location">Location</string>
+    <string name="site_camera">Camera</string>
+    <string name="site_microphone">Microphone</string>
+    <string name="site_wants">%1$s wants to use: %2$s</string>
+    <string name="allow">Allow</string>
+    <string name="block">Block</string>
+    <string name="load_error">Page could not be loaded</string>
+    <string name="load_retry">Pull down or tap reload to try again.</string>
+    <string name="popup_blocked">Pop-up blocked</string>
+    <string name="open_app_confirm">Allow this page to open another app?</string>
+    <string name="adblock_update">Update ad block lists</string>
+    <string name="adblock_status">%1$d rules • %2$d blocked</string>
+    <string name="adblock_updating">Updating lists…</string>
 </resources>
