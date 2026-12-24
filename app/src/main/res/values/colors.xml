@@ -7,4 +7,5 @@
     <color name="text">#FFFFFF</color>
     <color name="hint">#8A8F9C</color>
     <color name="ic_background">#14161C</color>
+    <color name="switcher_bg">#202020</color>
 </resources>

@@ -2,6 +2,7 @@ package com.hunter.browser
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
@@ -38,8 +39,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.ImageButton
-import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -88,6 +90,9 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_URLS = "tab_urls"
         private const val STATE_CURRENT = "tab_current"
 
+        // Width and height (px) of the page previews in the tab switcher.
+        private const val THUMB_SIZE = 400
+
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/124.0.0.0 Safari/537.36"
@@ -128,6 +133,8 @@ class MainActivity : AppCompatActivity() {
     private class Tab(val webView: WebView, val parent: Tab?) {
         var title: String = ""
         var pendingUrl: String? = null
+        var favicon: Bitmap? = null
+        var thumbnail: Bitmap? = null
     }
 
     private val tabs = mutableListOf<Tab>()
@@ -200,6 +207,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            tabs.firstOrNull { it.webView === view }?.favicon = favicon
             if (view !== current?.webView) return
             setLoading(true)
             showUrl(url)
@@ -257,6 +265,10 @@ class MainActivity : AppCompatActivity() {
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             tabs.firstOrNull { it.webView === view }?.title = title.orEmpty()
+        }
+
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            tabs.firstOrNull { it.webView === view }?.favicon = icon
         }
 
         // Links that open in a new window (target=_blank, window.open) become new tabs.
@@ -511,6 +523,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         current?.let {
+            captureThumbnail(it)
             it.webView.visibility = View.GONE
             it.webView.onPause()
         }
@@ -554,49 +567,78 @@ class MainActivity : AppCompatActivity() {
         imm.showSoftInput(urlBar, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    /** Saves a picture of the top of the tab's page. Only works while the tab is on screen. */
+    private fun captureThumbnail(tab: Tab) {
+        val wv = tab.webView
+        if (wv.width <= 0 || wv.height <= 0) return
+        val bitmap = Bitmap.createBitmap(THUMB_SIZE, THUMB_SIZE, Bitmap.Config.RGB_565)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val scale = THUMB_SIZE.toFloat() / wv.width
+        canvas.scale(scale, scale)
+        canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+        wv.draw(canvas)
+        tab.thumbnail = bitmap
+    }
+
+    /** Full-screen grid of page previews, two per row (four in landscape). */
     private fun showTabs() {
-        val dialog = BottomSheetDialog(this)
-        val sheet = layoutInflater.inflate(R.layout.sheet_tabs, null)
-        val list = sheet.findViewById<LinearLayout>(R.id.tabList)
+        urlBar.clearFocus()
+        current?.let { captureThumbnail(it) }
+
+        val dialog = Dialog(this, R.style.Theme_Hunter_TabSwitcher)
+        dialog.setContentView(R.layout.tab_switcher)
+        val grid = dialog.findViewById<GridLayout>(R.id.tabList)
+
+        val metrics = resources.displayMetrics
+        val columns = if (metrics.widthPixels > metrics.heightPixels) 4 else 2
+        val margin = (8 * metrics.density).toInt()
+        val padding = (12 * metrics.density).toInt()
+        val cardSize = (metrics.widthPixels - 2 * padding) / columns - 2 * margin
+        grid.columnCount = columns
 
         fun render() {
-            list.removeAllViews()
+            grid.removeAllViews()
             tabs.toList().forEach { tab ->
-                val row = layoutInflater.inflate(R.layout.item_tab, list, false)
-                val title = row.findViewById<TextView>(R.id.tabTitle)
-                val url = row.findViewById<TextView>(R.id.tabUrl)
+                val card = layoutInflater.inflate(R.layout.item_tab, grid, false)
                 val address = tab.webView.url ?: tab.pendingUrl.orEmpty()
-                title.text = tab.title.ifBlank {
+                card.findViewById<TextView>(R.id.tabTitle).text = tab.title.ifBlank {
                     Uri.parse(address).host ?: getString(R.string.blank_tab)
                 }
-                url.text = if (isHomeUrl(address)) "" else address
-                title.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (tab === current) R.color.accent else R.color.text
-                    )
-                )
-                row.setOnClickListener {
+                card.findViewById<ImageView>(R.id.tabThumb).setImageBitmap(tab.thumbnail)
+                card.findViewById<ImageView>(R.id.tabIcon).apply {
+                    val favicon = tab.favicon
+                    if (favicon != null) setImageBitmap(favicon)
+                    else setImageResource(R.drawable.ic_globe)
+                }
+                if (tab === current) {
+                    card.foreground =
+                        ContextCompat.getDrawable(this, R.drawable.fg_tab_card_selected)
+                }
+                card.clipToOutline = true
+                card.contentDescription = address
+                card.setOnClickListener {
                     dialog.dismiss()
                     selectTab(tab)
                 }
-                row.findViewById<View>(R.id.tabClose).setOnClickListener {
+                card.findViewById<View>(R.id.tabClose).setOnClickListener {
                     closeTab(tab)
                     render()
                 }
-                list.addView(row)
+                grid.addView(card, GridLayout.LayoutParams().apply {
+                    width = cardSize
+                    height = cardSize
+                    setMargins(margin, margin, margin, margin)
+                })
             }
         }
         render()
 
-        sheet.findViewById<View>(R.id.btnNewTab).setOnClickListener {
+        dialog.findViewById<View>(R.id.btnNewTab).setOnClickListener {
             dialog.dismiss()
             newTab()
         }
-
-        dialog.setContentView(sheet)
         dialog.show()
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 
     private fun updateTabCount() {
