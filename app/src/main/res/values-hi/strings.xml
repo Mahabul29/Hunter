@@ -76,4 +76,9 @@
     <string name="block">ब्लॉक करें</string>
     <string name="load_error">पेज लोड नहीं हो सका</string>
     <string name="load_retry">दोबारा कोशिश के लिए नीचे खींचें या रीलोड दबाएँ।</string>
+    <string name="popup_blocked">पॉप-अप ब्लॉक किया</string>
+    <string name="open_app_confirm">इस पेज को दूसरा ऐप खोलने दें?</string>
+    <string name="adblock_update">ऐड ब्लॉक सूची अपडेट करें</string>
+    <string name="adblock_status">%1$d नियम • %2$d ब्लॉक</string>
+    <string name="adblock_updating">सूची अपडेट हो रही है…</string>
 </resources>

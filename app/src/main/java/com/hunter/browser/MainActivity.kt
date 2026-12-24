@@ -211,6 +211,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /** Stops a page from sending you to an ad. An empty pop-up tab is closed again. */
+    private fun blockAdPage(view: WebView, url: Uri): Boolean {
+        if (!AdBlocker.isAdPage(url)) return false
+        AdBlocker.blocked.incrementAndGet()
+        view.stopLoading()
+        val tab = tabs.firstOrNull { it.webView === view }
+        if (tab?.parent != null && view.copyBackForwardList().size == 0) {
+            view.post { closeTab(tab) }
+        }
+        toast(R.string.popup_blocked)
+        return true
+    }
+
     // -------------------------------------------------- Shared client objects
 
     private val tabClient = object : WebViewClient() {
@@ -223,6 +236,11 @@ class MainActivity : AppCompatActivity() {
             if (url.startsWith(HOME_SEARCH_URL) && isHomeUrl(view.url)) {
                 val query = request.url.getQueryParameter("q").orEmpty()
                 view.loadUrl(Prefs.searchUrl(view.context) + URLEncoder.encode(query, "UTF-8"))
+                return true
+            }
+            if (blockAdPage(view, request.url)) return true
+            if (needsAppPrompt(request)) {
+                confirmOpenApp { handleExternalScheme(request.url) }
                 return true
             }
             return handleExternalScheme(request.url)
@@ -242,6 +260,11 @@ class MainActivity : AppCompatActivity() {
             tabs.firstOrNull { it.webView === view }?.favicon = favicon
             view.settings.javaScriptEnabled =
                 isHomeUrl(url) || prefs.getBoolean(Prefs.JAVASCRIPT, true)
+            // Some pop-ups skip shouldOverrideUrlLoading, so check again here.
+            val popup = tabs.firstOrNull { it.webView === view }?.parent != null
+            if (popup && url != null && view.copyBackForwardList().size == 0 &&
+                blockAdPage(view, Uri.parse(url))
+            ) return
             if (view !== current?.webView) return
             setLoading(true)
             showUrl(url)

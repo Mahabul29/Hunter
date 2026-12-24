@@ -77,4 +77,9 @@
     <string name="block">Block</string>
     <string name="load_error">Page could not be loaded</string>
     <string name="load_retry">Pull down or tap reload to try again.</string>
+    <string name="popup_blocked">Pop-up blocked</string>
+    <string name="open_app_confirm">Allow this page to open another app?</string>
+    <string name="adblock_update">Update ad block lists</string>
+    <string name="adblock_status">%1$d rules • %2$d blocked</string>
+    <string name="adblock_updating">Updating lists…</string>
 </resources>

@@ -76,4 +76,9 @@
     <string name="block">ব্লক করুন</string>
     <string name="load_error">পেজ লোড করা যায়নি</string>
     <string name="load_retry">আবার চেষ্টা করতে নিচে টানুন বা রিলোড চাপুন।</string>
+    <string name="popup_blocked">পপ-আপ ব্লক করা হয়েছে</string>
+    <string name="open_app_confirm">এই পেজকে অন্য অ্যাপ খুলতে দেবেন?</string>
+    <string name="adblock_update">অ্যাড ব্লক তালিকা আপডেট করুন</string>
+    <string name="adblock_status">%1$d নিয়ম • %2$d ব্লক</string>
+    <string name="adblock_updating">তালিকা আপডেট হচ্ছে…</string>
 </resources>

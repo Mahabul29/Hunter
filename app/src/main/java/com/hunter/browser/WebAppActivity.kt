@@ -132,7 +132,18 @@ class WebAppActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
-            ): Boolean = handleExternalScheme(request.url)
+            ): Boolean {
+                if (AdBlocker.isAdPage(request.url)) {
+                    AdBlocker.blocked.incrementAndGet()
+                    toast(R.string.popup_blocked)
+                    return true
+                }
+                if (needsAppPrompt(request)) {
+                    confirmOpenApp { handleExternalScheme(request.url) }
+                    return true
+                }
+                return handleExternalScheme(request.url)
+            }
 
             override fun shouldInterceptRequest(
                 view: WebView,

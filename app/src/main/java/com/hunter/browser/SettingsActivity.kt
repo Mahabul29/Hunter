@@ -65,6 +65,12 @@ class SettingsActivity : AppCompatActivity() {
         row(R.string.language, languageName()) { chooseLanguage() }
         row(R.string.default_browser) { makeDefault() }
         row(R.string.site_settings) { openPage(PAGE_SITE) }
+        val status = getString(R.string.adblock_status, AdBlocker.ruleCount, AdBlocker.blocked.get())
+        row(R.string.adblock_update, status) {
+            AdBlocker.update(this, force = true)
+            toast(R.string.adblock_updating)
+            list.postDelayed({ if (!isDestroyed) render() }, 8000)
+        }
         toggle(R.string.download_notifications, Prefs.DOWNLOAD_NOTIFY, true)
         note(R.string.notifications_note)
         row(R.string.add_widget) { addWidget() }
